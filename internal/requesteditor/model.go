@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -70,6 +71,7 @@ type Model struct {
 	height         int
 	validationErrs []string // показываются под URL при ошибке
 	flashMsg       string   // кратковременное уведомление о сохранении
+	keys           KeyMap
 }
 
 var bodyModes = []types.BodyMode{
@@ -106,6 +108,7 @@ func New() Model {
 		paramTable:  NewKVTable(),
 		tokenInput:  token,
 		focusField:  FieldURL,
+		keys:        DefaultKeyMap,
 	}
 }
 
@@ -222,9 +225,8 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
-		switch msg.String() {
-		// Отправка по Enter
-		case "enter":
+		switch {
+		case key.Matches(msg, m.keys.Send):
 			req := m.BuildRequest()
 			result := Validate(req)
 			if !result.Valid {
@@ -234,8 +236,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			m.validationErrs = nil
 			return m, func() tea.Msg { return SendRequestMsg{Request: req} }
 
-		// Сохранение всегда как новый
-		case "ctrl+s":
+		case key.Matches(msg, m.keys.Save):
 			req := m.BuildRequest()
 			req.ID = fmt.Sprintf("%d", time.Now().UnixNano())
 			method := types.HTTPMethods[m.methodIdx]
@@ -249,8 +250,8 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 				tea.Tick(2*time.Second, func(time.Time) tea.Msg { return clearFlashMsg{} }),
 			)
 
-		// Сохранение как шаблон (не очищает редактор)
-		case "ctrl+t":
+		// Сохранение как шаблон — оставляем hardcode, т.к. SaveAsTemplate нет в KeyMap
+		case msg.String() == "ctrl+t":
 			req := m.BuildRequest()
 			req.ID = fmt.Sprintf("%d", time.Now().UnixNano())
 			method := types.HTTPMethods[m.methodIdx]
@@ -264,9 +265,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 				tea.Tick(2*time.Second, func(time.Time) tea.Msg { return clearFlashMsg{} }),
 			)
 
-		// Переход к URL полю
-		case "ctrl+u":
-			// Blur all inputs
+		case key.Matches(msg, m.keys.FocusURL):
 			m.urlInput.Blur()
 			m.bodyInput.Blur()
 			m.tokenInput.Blur()
@@ -274,7 +273,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			m.urlInput.Focus()
 			return m, nil
 
-		case "up":
+		case key.Matches(msg, m.keys.Up):
 			switch m.focusField {
 			case FieldMethod:
 				return m, nil
@@ -287,7 +286,6 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 				return m, nil
 			case FieldTabContent:
 				m.focusField = FieldTabBar
-				// Blur current tab content
 				switch m.activeTab {
 				case TabBody:
 					if bodyModes[m.bodyModeIdx] == types.BodyModeJSON ||
@@ -301,7 +299,8 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 				}
 				return m, nil
 			}
-		case "down":
+
+		case key.Matches(msg, m.keys.Down):
 			switch m.focusField {
 			case FieldMethod:
 				m.focusField = FieldURL
@@ -318,49 +317,56 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			case FieldTabContent:
 				return m, nil
 			}
-		case "left", "right":
+
+		case key.Matches(msg, m.keys.Left):
 			if m.focusField == FieldMethod {
-				delta := 1
-				if msg.String() == "left" {
-					delta = -1
-				}
-				m.methodIdx = (m.methodIdx + delta + len(types.HTTPMethods)) % len(types.HTTPMethods)
+				m.methodIdx = (m.methodIdx - 1 + len(types.HTTPMethods)) % len(types.HTTPMethods)
 				m.dirty = true
 				return m, nil
 			}
 			if m.focusField == FieldTabBar {
-				delta := 1
-				if msg.String() == "left" {
-					delta = -1
-				}
-				m.activeTab = EditorTab((int(m.activeTab) + delta + len(tabNames)) % len(tabNames))
+				m.activeTab = EditorTab((int(m.activeTab) - 1 + len(tabNames)) % len(tabNames))
 				return m, nil
 			}
 			if m.focusField == FieldTabContent && m.activeTab == TabBody {
-				switch msg.String() {
-				case "left":
-					if m.bodyModeIdx > 0 {
-						m.bodyModeIdx--
-						m.dirty = true
-						m = m.focusTabContent()
-					}
-					return m, nil
-				case "right":
-					if m.bodyModeIdx < len(bodyModes)-1 {
-						m.bodyModeIdx++
-						m.dirty = true
-						m = m.focusTabContent()
-					}
-					return m, nil
+				if m.bodyModeIdx > 0 {
+					m.bodyModeIdx--
+					m.dirty = true
+					m = m.focusTabContent()
 				}
+				return m, nil
 			}
-		case "1", "2", "3", "4", "5", "6", "7":
-			idx := int(msg.String()[0] - '1')
-			if idx < len(types.HTTPMethods) {
-				m.methodIdx = idx
+
+		case key.Matches(msg, m.keys.Right):
+			if m.focusField == FieldMethod {
+				m.methodIdx = (m.methodIdx + 1) % len(types.HTTPMethods)
 				m.dirty = true
+				return m, nil
 			}
-			return m, nil
+			if m.focusField == FieldTabBar {
+				m.activeTab = EditorTab((int(m.activeTab) + 1) % len(tabNames))
+				return m, nil
+			}
+			if m.focusField == FieldTabContent && m.activeTab == TabBody {
+				if m.bodyModeIdx < len(bodyModes)-1 {
+					m.bodyModeIdx++
+					m.dirty = true
+					m = m.focusTabContent()
+				}
+				return m, nil
+			}
+
+		default:
+			// Цифры 1–7 для выбора HTTP-метода (диапазонная проверка — key.Binding не поддерживает динамические наборы)
+			s := msg.String()
+			if len(s) == 1 && s[0] >= '1' && s[0] <= '7' {
+				idx := int(s[0] - '1')
+				if idx < len(types.HTTPMethods) {
+					m.methodIdx = idx
+					m.dirty = true
+				}
+				return m, nil
+			}
 		}
 	}
 
@@ -419,10 +425,9 @@ func (m Model) routeToActiveField(msg tea.Msg) (Model, tea.Cmd) {
 
 func (m Model) updateAuthTab(msg tea.Msg) Model {
 	var cmd tea.Cmd
-	switch msg := msg.(type) {
-	case tea.KeyMsg:
-		switch msg.String() {
-		case "left", "right":
+	if msg, ok := msg.(tea.KeyMsg); ok {
+		switch {
+		case key.Matches(msg, m.keys.Left) || key.Matches(msg, m.keys.Right):
 			m.authTypeIdx = (m.authTypeIdx + 1) % 2
 			if m.authTypeIdx == 1 {
 				m.tokenInput.Focus()
@@ -431,7 +436,7 @@ func (m Model) updateAuthTab(msg tea.Msg) Model {
 			}
 			m.dirty = true
 			return m
-		case "ctrl+h":
+		case key.Matches(msg, m.keys.ToggleTokenVis):
 			m.tokenVisible = !m.tokenVisible
 			if m.tokenVisible {
 				m.tokenInput.EchoMode = textinput.EchoNormal
@@ -647,3 +652,21 @@ func (m *Model) applySize(w, h int) {
 
 func (m Model) Width() int  { return m.width }
 func (m Model) Height() int { return m.height }
+
+// IsTextInputActive возвращает true, если сейчас активно текстовое поле ввода
+// и глобальные хоткеи не должны перехватывать символы.
+func (m Model) IsTextInputActive() bool {
+	switch m.focusField {
+	case FieldURL:
+		return true
+	case FieldTabContent:
+		switch m.activeTab {
+		case TabBody:
+			bm := bodyModes[m.bodyModeIdx]
+			return bm == types.BodyModeJSON || bm == types.BodyModeRawText
+		case TabAuth:
+			return m.authTypeIdx == 1
+		}
+	}
+	return false
+}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"htui/internal/types"
@@ -17,6 +18,7 @@ type KVTable struct {
 	editing bool
 	input   textinput.Model
 	width   int
+	keys    KVTableKeyMap
 }
 
 type kvRow struct {
@@ -31,6 +33,7 @@ func NewKVTable() KVTable {
 	return KVTable{
 		rows:  []kvRow{{enabled: true}},
 		input: ti,
+		keys:  DefaultKVKeyMap,
 	}
 }
 
@@ -80,21 +83,20 @@ func (t KVTable) ToParams() []types.Param {
 
 func (t KVTable) Update(msg tea.Msg) (KVTable, tea.Cmd) {
 	if t.editing {
-		switch msg := msg.(type) {
-		case tea.KeyMsg:
-			switch msg.String() {
-			case "esc":
+		if msg, ok := msg.(tea.KeyMsg); ok {
+			switch {
+			case key.Matches(msg, t.keys.ExitEdit):
 				t = t.commitEdit()
 				t.editing = false
 				return t, nil
-			case "tab", "enter":
+			case key.Matches(msg, t.keys.NextCol):
 				t = t.commitEdit()
-				if msg.String() == "tab" {
-					t.editCol = (t.editCol + 1) % 2
-					t = t.startEdit()
-				} else {
-					t.editing = false
-				}
+				t.editCol = (t.editCol + 1) % 2
+				t = t.startEdit()
+				return t, nil
+			case key.Matches(msg, t.keys.ConfirmEdit):
+				t = t.commitEdit()
+				t.editing = false
 				return t, nil
 			}
 		}
@@ -103,27 +105,26 @@ func (t KVTable) Update(msg tea.Msg) (KVTable, tea.Cmd) {
 		return t, c
 	}
 
-	switch msg := msg.(type) {
-	case tea.KeyMsg:
-		switch msg.String() {
-		case "up", "k":
+	if msg, ok := msg.(tea.KeyMsg); ok {
+		switch {
+		case key.Matches(msg, t.keys.Up):
 			if t.cursor > 0 {
 				t.cursor--
 			}
-		case "down", "j":
+		case key.Matches(msg, t.keys.Down):
 			if t.cursor < len(t.rows)-1 {
 				t.cursor++
 			}
-		case "enter":
+		case key.Matches(msg, t.keys.EditKey):
 			t.editCol = 0
 			t = t.startEdit()
-		case "tab":
+		case key.Matches(msg, t.keys.EditVal):
 			t.editCol = 1
 			t = t.startEdit()
-		case "a":
+		case key.Matches(msg, t.keys.Add):
 			t.rows = append(t.rows, kvRow{enabled: true})
 			t.cursor = len(t.rows) - 1
-		case "delete", "backspace":
+		case key.Matches(msg, t.keys.Delete):
 			if len(t.rows) > 1 {
 				t.rows = append(t.rows[:t.cursor], t.rows[t.cursor+1:]...)
 				if t.cursor >= len(t.rows) {
@@ -132,7 +133,7 @@ func (t KVTable) Update(msg tea.Msg) (KVTable, tea.Cmd) {
 			} else {
 				t.rows[0] = kvRow{enabled: true}
 			}
-		case " ":
+		case key.Matches(msg, t.keys.Toggle):
 			t.rows[t.cursor].enabled = !t.rows[t.cursor].enabled
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
@@ -45,6 +46,7 @@ type Model struct {
 	width   int
 	height  int
 	ready   bool // false пока не установлены размеры
+	keys    KeyMap
 }
 
 // New создаёт пустой компонент ответа.
@@ -55,6 +57,7 @@ func New() Model {
 
 	return Model{
 		spinner: s,
+		keys:    DefaultKeyMap,
 	}
 }
 
@@ -236,15 +239,13 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
-		switch msg.String() {
-		case "left":
-			// Переключение вкладки влево
+		switch {
+		case key.Matches(msg, m.keys.TabLeft):
 			if m.activeTab == TabHeaders {
 				m.activeTab = TabBody
 			}
 			return m, nil
-		case "right":
-			// Переключение вкладки вправо
+		case key.Matches(msg, m.keys.TabRight):
 			if m.activeTab == TabBody {
 				m.activeTab = TabHeaders
 			}

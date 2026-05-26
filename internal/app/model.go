@@ -4,6 +4,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
 
 	"htui/internal/httpclient"
@@ -126,9 +127,58 @@ func New() (App, error) {
 	m.sidebar = sidebar.New(requests, templates)
 	m.editor = requesteditor.New()
 	m.response = responsedisplay.New()
-	// nil — использовать defaultSections() внутри ui.NewHelpModel,
-	// но ты можешь передать сюда и конкретный map, если будешь использовать bindings.
-	m.help = ui.NewHelpModel(nil)
+	m.help = ui.NewHelpModel([]ui.BindingSection{
+		{
+			Title: "Navigation",
+			Bindings: []key.Binding{
+				m.keys.NextPanel,
+				m.keys.PrevPanel,
+				m.keys.Quit,
+				m.keys.Help,
+			},
+		},
+		{
+			Title: "Sidebar",
+			Bindings: []key.Binding{
+				sidebar.DefaultKeyMap.Select,
+				sidebar.DefaultKeyMap.NewGET,
+				sidebar.DefaultKeyMap.NewPOST,
+				sidebar.DefaultKeyMap.NewPUT,
+				sidebar.DefaultKeyMap.Duplicate,
+				sidebar.DefaultKeyMap.Delete,
+				sidebar.DefaultKeyMap.Search,
+				sidebar.DefaultKeyMap.SearchCancel,
+			},
+		},
+		{
+			Title: "Request Editor",
+			Bindings: []key.Binding{
+				requesteditor.DefaultKeyMap.Send,
+				requesteditor.DefaultKeyMap.Save,
+				requesteditor.DefaultKeyMap.FocusURL,
+				requesteditor.DefaultKeyMap.ToggleTokenVis,
+			},
+		},
+		{
+			Title: "Response",
+			Bindings: []key.Binding{
+				responsedisplay.DefaultKeyMap.TabLeft,
+				responsedisplay.DefaultKeyMap.TabRight,
+			},
+		},
+		{
+			Title: "KV Table (Headers / Params)",
+			Bindings: []key.Binding{
+				requesteditor.DefaultKVKeyMap.Up,
+				requesteditor.DefaultKVKeyMap.Down,
+				requesteditor.DefaultKVKeyMap.EditKey,
+				requesteditor.DefaultKVKeyMap.EditVal,
+				requesteditor.DefaultKVKeyMap.Add,
+				requesteditor.DefaultKVKeyMap.Delete,
+				requesteditor.DefaultKVKeyMap.Toggle,
+			},
+		},
+	})
 
 	// Автовыбор первого запроса
 	if len(requests) > 0 {

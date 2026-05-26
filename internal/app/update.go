@@ -45,26 +45,30 @@ func (m App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyMsg:
 		// Help overlay перехватывает все клавиши пока открыт
 		if m.showHelp {
-			if msg.String() == "?" || msg.String() == "esc" {
+			if key.Matches(msg, m.keys.HelpClose) {
 				m.showHelp = false
 			}
 			return m, nil
 		}
 
-		// Глобальные клавиши (до роутинга к панелям)
-		switch {
-		case key.Matches(msg, m.keys.NextPanel):
-			m = m.shiftFocus(+1)
-			return m, nil
-		case key.Matches(msg, m.keys.PrevPanel):
-			m = m.shiftFocus(-1)
-			return m, nil
-		case key.Matches(msg, m.keys.Help):
-			m.showHelp = true
-			return m, nil
-		case key.Matches(msg, m.keys.Quit):
-			m = m.cancelStream()
-			return m, tea.Quit
+		// Глобальные клавиши (до роутинга к панелям).
+		// Пропускаем их, если активно текстовое поле в редакторе.
+		editorCaptures := m.focus == PanelEditor && m.editor.IsTextInputActive()
+		if !editorCaptures {
+			switch {
+			case key.Matches(msg, m.keys.NextPanel):
+				m = m.shiftFocus(+1)
+				return m, nil
+			case key.Matches(msg, m.keys.PrevPanel):
+				m = m.shiftFocus(-1)
+				return m, nil
+			case key.Matches(msg, m.keys.Help):
+				m.showHelp = true
+				return m, nil
+			case key.Matches(msg, m.keys.Quit):
+				m = m.cancelStream()
+				return m, tea.Quit
+			}
 		}
 
 		// Роутинг к сфокусированной панели

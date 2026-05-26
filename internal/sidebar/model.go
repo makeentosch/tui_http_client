@@ -7,6 +7,7 @@ import (
 	"htui/internal/types"
 	"htui/internal/ui"
 
+	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/list"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -81,6 +82,7 @@ type Model struct {
 	focused      bool
 	width        int
 	height       int
+	keys         KeyMap
 }
 const sidebarChromeHeight = 4
 
@@ -110,6 +112,7 @@ func New(requests []types.SavedRequest, templates []types.SavedRequest) Model {
 		search:    si,
 		requests:  requests,
 		templates: templates,
+		keys:      DefaultKeyMap,
 	}
 }
 
@@ -121,45 +124,42 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	// Template mode: навигация по шаблонам
 	if m.templateMode {
 		if m.searching {
-			switch msg := msg.(type) {
-			case tea.KeyMsg:
-				switch msg.String() {
-				case "esc":
+			if msg, ok := msg.(tea.KeyMsg); ok {
+				switch {
+				case key.Matches(msg, m.keys.SearchCancel):
 					m.searching = false
 					m.search.SetValue("")
 					m.applyFilter("")
 					return m, nil
-				case "enter":
+				case key.Matches(msg, m.keys.SearchOK):
 					m.searching = false
 					return m, nil
-				default:
-					var c tea.Cmd
-					m.search, c = m.search.Update(msg)
-					cmds = append(cmds, c)
-					m.applyFilter(m.search.Value())
-					return m, tea.Batch(cmds...)
 				}
 			}
+			var c tea.Cmd
+			m.search, c = m.search.Update(msg)
+			cmds = append(cmds, c)
+			m.applyFilter(m.search.Value())
+			return m, tea.Batch(cmds...)
 		}
 
-		switch msg := msg.(type) {
-		case tea.KeyMsg:
-			switch msg.String() {
-			case "t", "esc":
+		if msg, ok := msg.(tea.KeyMsg); ok {
+			switch {
+			case msg.String() == "t" || key.Matches(msg, m.keys.SearchCancel):
 				m.templateMode = false
 				m.searching = false
 				m.search.SetValue("")
 				m.list.SetItems(toListItems(m.requests))
 				return m, nil
-			case "enter":
+			case key.Matches(msg, m.keys.Select):
 				if item, ok := m.list.SelectedItem().(templateItem); ok {
 					return m, func() tea.Msg { return TemplateSelectedMsg{Template: item.req} }
 				}
-			case "delete", "backspace":
+			case key.Matches(msg, m.keys.Delete):
 				if item, ok := m.list.SelectedItem().(templateItem); ok {
 					return m, func() tea.Msg { return DeleteRequestMsg{ID: item.req.ID} }
 				}
-			case "/":
+			case key.Matches(msg, m.keys.Search):
 				m.searching = true
 				m.search.Focus()
 				return m, textinput.Blink
@@ -174,61 +174,58 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 
 	// Search mode
 	if m.searching {
-		switch msg := msg.(type) {
-		case tea.KeyMsg:
-			switch msg.String() {
-			case "esc":
+		if msg, ok := msg.(tea.KeyMsg); ok {
+			switch {
+			case key.Matches(msg, m.keys.SearchCancel):
 				m.searching = false
 				m.search.SetValue("")
 				m.applyFilter("")
 				return m, nil
-			case "enter":
+			case key.Matches(msg, m.keys.SearchOK):
 				m.searching = false
 				return m, nil
-			default:
-				var c tea.Cmd
-				m.search, c = m.search.Update(msg)
-				cmds = append(cmds, c)
-				m.applyFilter(m.search.Value())
-				return m, tea.Batch(cmds...)
 			}
 		}
+		var c tea.Cmd
+		m.search, c = m.search.Update(msg)
+		cmds = append(cmds, c)
+		m.applyFilter(m.search.Value())
+		return m, tea.Batch(cmds...)
 	}
 
 	// Нормальный режим
-	switch msg := msg.(type) {
-	case tea.KeyMsg:
-		switch msg.String() {
-		case "enter":
+	if msg, ok := msg.(tea.KeyMsg); ok {
+		switch {
+		case key.Matches(msg, m.keys.Select):
 			if item, ok := m.list.SelectedItem().(requestItem); ok {
 				return m, func() tea.Msg { return RequestSelectedMsg{Request: item.req} }
 			}
-		case "t":
+		case msg.String() == "t":
 			m.templateMode = true
 			m.list.SetItems(toTemplateListItems(m.templates))
 			m.list.Select(0)
 			return m, nil
-		case "n":
+		case key.Matches(msg, m.keys.NewGET):
 			return m, func() tea.Msg { return NewRequestMsg{} }
-		case "p":
+		case key.Matches(msg, m.keys.NewPOST):
 			return m, func() tea.Msg { return NewRequestWithMethodMsg{Method: "POST"} }
-		case "u":
+		case key.Matches(msg, m.keys.NewPUT):
 			return m, func() tea.Msg { return NewRequestWithMethodMsg{Method: "PUT"} }
-		case "h":
+		case key.Matches(msg, m.keys.NewPATCH):
 			return m, func() tea.Msg { return NewRequestWithMethodMsg{Method: "PATCH"} }
-		case "o":
+		case key.Matches(msg, m.keys.NewOPTIONS):
 			return m, func() tea.Msg { return NewRequestWithMethodMsg{Method: "OPTIONS"} }
-		case "e":
+		case key.Matches(msg, m.keys.NewHEAD):
 			return m, func() tea.Msg { return NewRequestWithMethodMsg{Method: "HEAD"} }
-		case "d":
+		case key.Matches(msg, m.keys.Duplicate):
 			if item, ok := m.list.SelectedItem().(requestItem); ok {
 				return m, func() tea.Msg { return DuplicateRequestMsg{Request: item.req} }
 			}
-		case "delete", "backspace":
+		case key.Matches(msg, m.keys.Delete):
 			if item, ok := m.list.SelectedItem().(requestItem); ok {
 				return m, func() tea.Msg { return DeleteRequestMsg{ID: item.req.ID} }
 			}
-		case "/":
+		case key.Matches(msg, m.keys.Search):
 			m.searching = true
 			m.search.Focus()
 			return m, textinput.Blink
